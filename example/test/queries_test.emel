@@ -1,0 +1,50 @@
+# Runs the generated queries on SQLite: `EMELA_JS_HOST=bun emela test`.
+
+import Std.Bytes.{Bytes}
+import Std.Dynamic.{DecodeErrors}
+import Sql
+import Sql.{Sql, SqlError}
+import Bun.Sqlite.{BunSqlite}
+import Db.Queries
+
+fn setup() -> () fails SqlError uses { Sql } {
+  Sql.execute(
+    """
+    create table todos (
+      id integer primary key,
+      owner text not null,
+      title text not null,
+      done boolean not null default 0,
+      dueAt text,
+      attachment blob,
+      type text
+    )
+    """,
+    [],
+  )
+  ()
+}
+
+@test
+fn queries_round_trip() {
+  found = with BunSqlite(path: ":memory:") {
+    setup()
+    Queries.create_todo("a", "write", Some("2026-12-31"))
+    Queries.create_todo("a", "read", None)
+    Queries.create_todo("b", "sleep", None)
+    Queries.update_everything("a", "read", 1, None, Bytes.from_hex("0102"), Some("x"), 2)
+    one = Queries.get_todo(2)
+    due = Queries.due_of(1)
+    open = Queries.todos_by_owner("a", 0).map(|t| t.title)
+    count = Queries.count_todos("a").map(|c| c.total)
+    deleted = Queries.delete_done("a")
+    (one, due, open, count, deleted)
+  }
+  (one, due, open, count, deleted) = found
+  assert one.map(|t| (t.done, t.attachment, t.type_))
+    == Some((1, Bytes.from_hex("0102"), Some("x")))
+  assert due.map(|d| (d.due_at, d.todo_title)) == Some((Some("2026-12-31"), "write"))
+  assert open == ["write"]
+  assert count == Some(2)
+  assert deleted == 1
+}

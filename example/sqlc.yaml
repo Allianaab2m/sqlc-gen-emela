@@ -1,0 +1,14 @@
+version: "2"
+plugins:
+  - name: emela
+    process:
+      cmd: ../bin/sqlc-gen-emela
+sql:
+  - engine: sqlite
+    schema: sql/schema.sql
+    queries: sql/queries.sql
+    codegen:
+      - plugin: emela
+        out: src/db
+        options:
+          filename: queries.emel

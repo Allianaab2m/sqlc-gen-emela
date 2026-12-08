@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: sqlc-dev/setup-sqlc@v4
+        with:
+          sqlc-version: 1.31.1
+      - uses: oven-sh/setup-bun@v2
+      - uses: emela-lang/setup-emela@v1
+        with:
+          version: 0.29.0
+      - run: emela pome install
+        working-directory: example
+      - run: make test

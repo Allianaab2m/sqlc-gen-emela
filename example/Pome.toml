@@ -1,0 +1,12 @@
+[pome]
+name = "github.com/Allianaab2m/sqlc-gen-emela/example"
+version = "0.0.0"
+emela = "0.29.0"
+targets = ["js"]
+
+[dependencies]
+"github.com/emela-lang/x/sql" = "v0.4.1"
+"github.com/emela-lang/x/platform-bun" = "v0.3.1"
+
+[external]
+allow = ["github.com/emela-lang/x/platform-bun"]

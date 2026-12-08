@@ -1,0 +1,39 @@
+name: Release
+
+# Pushing a tag `v*` publishes the plugin as a WASM file on a GitHub release, with its sha256
+# for the `wasm` entry of sqlc.yaml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: GOOS=wasip1 GOARCH=wasm go build -trimpath -o sqlc-gen-emela.wasm .
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha=$(sha256sum sqlc-gen-emela.wasm | cut -d' ' -f1)
+          echo "$sha  sqlc-gen-emela.wasm" > sqlc-gen-emela.wasm.sha256
+          cat > notes.md <<NOTES
+          \`\`\`yaml
+          plugins:
+            - name: emela
+              wasm:
+                url: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/sqlc-gen-emela.wasm
+                sha256: ${sha}
+          \`\`\`
+          NOTES
+          gh release create "$TAG" sqlc-gen-emela.wasm sqlc-gen-emela.wasm.sha256 \
+            --title "$TAG" --notes-file notes.md --verify-tag
