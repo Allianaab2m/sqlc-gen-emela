@@ -6,7 +6,7 @@ plugins:
 sql:
   - engine: sqlite
     schema: sql/schema.sql
-    queries: sql/queries.sql
+    queries: sql/todos.sql
     codegen:
       - plugin: emela
         out: src/db

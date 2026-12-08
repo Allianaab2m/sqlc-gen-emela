@@ -23,29 +23,69 @@ sql:
           integer: Int           # or Int64
 ```
 
+Each file of queries becomes two effects and a handler of both. For `todos.sql`:
+
 ```sql
 -- name: TodosByOwner :many
 select id, title as todoTitle from todos where owner = ?;
+
+-- name: CreateTodo :exec
+insert into todos (owner, title) values (?, ?);
 ```
 
 ```emela
 pub type TodosByOwnerRow(id: Int, @key("todoTitle") todo_title: String) derive Decode
 
-pub fn todos_by_owner(owner: String) -> List[TodosByOwnerRow]
-  fails SqlError | DecodeErrors
-  uses { Sql } {
-  Sql.all("select id, title as todoTitle from todos where owner = ?", [owner.to_dynamic()])
+pub fn todos_by_owner_statement(owner: String) -> Statement { ... }
+pub fn create_todo_statement(owner: String, title: String) -> Statement { ... }
+
+pub effect TodosRead {
+  suspend fn todos_by_owner(owner: String) -> List[TodosByOwnerRow] fails SqlError
+}
+
+pub effect TodosWrite {
+  suspend fn create_todo(owner: String, title: String) -> () fails SqlError
+}
+
+pub handler SqlTodos: TodosRead + TodosWrite { ... }
+```
+
+A function that only reads says so, and calling an operation of `TodosWrite` from it is a compile
+error:
+
+```emela
+fn titles(owner: String) -> List[String] fails SqlError uses { TodosRead } {
+  todos <- TodosRead
+  todos.todos_by_owner(owner).map(|t| t.todo_title)
+}
+
+layer Db {
+  CloudflareD1(binding: "DB")
+  SqlTodos
 }
 ```
 
 ## What is generated
 
-| Command | Function |
+For each query:
+
+- a function `<name>_statement` that gives its Statement. D1 has no Transaction, so statements
+  that must take effect together go to `Sql.batch` built from these
+- for `:one` and `:many`, the row type `<Name>Row`
+- an operation of `<File>Read` if the statement only reads (it starts with SELECT or VALUES, or
+  with WITH and has no INSERT, UPDATE, DELETE or REPLACE), and of `<File>Write` otherwise. A file
+  with only one kind has only that effect
+
+| Command | Operation returns |
 |---|---|
-| `:one` | `Option[<Name>Row]` through `Sql.first` |
-| `:many` | `List[<Name>Row]` through `Sql.all` |
-| `:exec` | `()` through `Sql.execute` |
-| `:execrows` | `Int`, the rows changed, through `Sql.execute` |
+| `:one` | `Option[<Name>Row]` |
+| `:many` | `List[<Name>Row]` |
+| `:exec` | `()` |
+| `:execrows` | `Int`, the rows changed |
+
+Every operation fails with `SqlError`. `Sql<File>` runs them on Sql, which a handler of x/sql
+provides where `Sql<File>` is opened. A row that does not decode as its type is a defect, not an
+error: it means the schema changed since the code was generated.
 
 Other commands, `sqlc.slice` and `sqlc.embed` are errors. The engine must be `sqlite`.
 

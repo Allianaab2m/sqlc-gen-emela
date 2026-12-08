@@ -50,3 +50,29 @@ func TestSqlLiteral(t *testing.T) {
 		t.Errorf("lines:\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestWrites(t *testing.T) {
+	for text, want := range map[string]bool{
+		"select * from todos":                                false,
+		"-- a\nSELECT 1":                                     false,
+		"with t as (select 1) select * from t":               false,
+		"with t as (select 1) insert into x select * from t": true,
+		"insert into todos (id) values (?) returning id":     true,
+		"update todos set done = 1":                          true,
+		"delete from todos":                                  true,
+		"select 'delete' from todos":                         false,
+		"with t as (select 'update' as u) select * from t":   false,
+	} {
+		if got := writes(text); got != want {
+			t.Errorf("writes(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+func TestPascalCase(t *testing.T) {
+	for in, want := range map[string]string{"todos": "Todos", "todo_items": "TodoItems", "userProfiles": "UserProfiles", "2fa": "C2fa"} {
+		if got := pascalCase(in); got != want {
+			t.Errorf("pascalCase(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

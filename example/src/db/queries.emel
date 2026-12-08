@@ -4,9 +4,8 @@
 import Std.Bytes.{Bytes}
 import Std.Dynamic.{Decode, DecodeErrors, Encode}
 import Sql
-import Sql.{Sql, SqlError}
+import Sql.{Sql, SqlError, Statement}
 
-## One todo by its id.
 pub type GetTodoRow(
   id: Int,
   owner: String,
@@ -17,59 +16,65 @@ pub type GetTodoRow(
   @key("type") type_: Option[String],
 ) derive Decode
 
-pub fn get_todo(id: Int) -> Option[GetTodoRow] fails SqlError | DecodeErrors uses { Sql } {
-  Sql.first(
-    "select id, owner, title, done, dueat, attachment, type from todos where id = ?",
-    [id.to_dynamic()],
+## One todo by its id.
+pub fn get_todo_statement(id: Int) -> Statement {
+  Statement(
+    text: "select id, owner, title, done, dueat, attachment, type from todos where id = ?",
+    params: [id.to_dynamic()],
   )
 }
 
 pub type TodosByOwnerRow(id: Int, title: String, done: Int) derive Decode
 
-pub fn todos_by_owner(owner: String, done: Int) -> List[TodosByOwnerRow]
-  fails SqlError | DecodeErrors
-  uses { Sql } {
-  Sql.all(
-    """
+## The statement of TodosByOwner.
+pub fn todos_by_owner_statement(owner: String, done: Int) -> Statement {
+  Statement(
+    text: """
     select id, title, done
     from todos
     where owner = ?1 and done = ?2
     order by id
     """,
-    [owner.to_dynamic(), done.to_dynamic()],
+    params: [owner.to_dynamic(), done.to_dynamic()],
   )
 }
 
 pub type CountTodosRow(total: Int) derive Decode
 
-pub fn count_todos(owner: String) -> Option[CountTodosRow]
-  fails SqlError | DecodeErrors
-  uses { Sql } {
-  Sql.first("select count(*) as total from todos where owner = ?", [owner.to_dynamic()])
-}
-
-pub fn create_todo(owner: String, title: String, due_at: Option[String]) -> ()
-  fails SqlError
-  uses { Sql } {
-  Sql.execute(
-    "insert into todos (owner, title, dueAt) values (?, ?, ?)",
-    [owner.to_dynamic(), title.to_dynamic(), due_at.to_dynamic()],
+## The statement of CountTodos.
+pub fn count_todos_statement(owner: String) -> Statement {
+  Statement(
+    text: "select count(*) as total from todos where owner = ?",
+    params: [owner.to_dynamic()],
   )
-  ()
 }
 
-pub fn delete_done(owner: String) -> Int fails SqlError uses { Sql } {
-  Sql.execute("delete from todos where owner = ? and done = 1", [owner.to_dynamic()])
+## The statement of CreateTodo.
+pub fn create_todo_statement(owner: String, title: String, due_at: Option[String]) -> Statement {
+  Statement(
+    text: "insert into todos (owner, title, dueAt) values (?, ?, ?)",
+    params: [owner.to_dynamic(), title.to_dynamic(), due_at.to_dynamic()],
+  )
+}
+
+## The statement of DeleteDone.
+pub fn delete_done_statement(owner: String) -> Statement {
+  Statement(text: "delete from todos where owner = ? and done = 1", params: [owner.to_dynamic()])
 }
 
 pub type DueOfRow(@key("dueAt") due_at: Option[String], @key("todoTitle") todo_title: String)
   derive Decode
 
-pub fn due_of(id: Int) -> Option[DueOfRow] fails SqlError | DecodeErrors uses { Sql } {
-  Sql.first("select dueAt, title as todoTitle from todos where id = ?", [id.to_dynamic()])
+## The statement of DueOf.
+pub fn due_of_statement(id: Int) -> Statement {
+  Statement(
+    text: "select dueAt, title as todoTitle from todos where id = ?",
+    params: [id.to_dynamic()],
+  )
 }
 
-pub fn update_everything(
+## The statement of UpdateEverything.
+pub fn update_everything_statement(
   owner: String,
   title: String,
   done: Int,
@@ -77,12 +82,10 @@ pub fn update_everything(
   attachment: Option[Bytes],
   type_: Option[String],
   id: Int,
-) -> ()
-  fails SqlError
-  uses { Sql } {
-  Sql.execute(
-    "update todos set owner = ?, title = ?, done = ?, dueAt = ?, attachment = ?, type = ? where id = ?",
-    [
+) -> Statement {
+  Statement(
+    text: "update todos set owner = ?, title = ?, done = ?, dueAt = ?, attachment = ?, type = ? where id = ?",
+    params: [
       owner.to_dynamic(),
       title.to_dynamic(),
       done.to_dynamic(),
@@ -92,5 +95,84 @@ pub fn update_everything(
       id.to_dynamic(),
     ],
   )
-  ()
+}
+
+## The queries of Todos that only read.
+pub effect TodosRead {
+  ## One todo by its id.
+  suspend fn get_todo(id: Int) -> Option[GetTodoRow] fails SqlError
+  suspend fn todos_by_owner(owner: String, done: Int) -> List[TodosByOwnerRow] fails SqlError
+  suspend fn count_todos(owner: String) -> Option[CountTodosRow] fails SqlError
+  suspend fn due_of(id: Int) -> Option[DueOfRow] fails SqlError
+}
+
+## The queries of Todos that write.
+pub effect TodosWrite {
+  suspend fn create_todo(owner: String, title: String, due_at: Option[String]) -> () fails SqlError
+  suspend fn delete_done(owner: String) -> Int fails SqlError
+  suspend fn update_everything(
+    owner: String,
+    title: String,
+    done: Int,
+    due_at: Option[String],
+    attachment: Option[Bytes],
+    type_: Option[String],
+    id: Int,
+  ) -> () fails SqlError
+}
+
+## TodosRead and TodosWrite on Sql.
+## A row that does not match its type is a defect: the schema has changed since the code was
+## generated.
+pub handler SqlTodos: TodosRead + TodosWrite {
+  suspend fn get_todo(id, resume) {
+    s = get_todo_statement(id)
+    found: Option[GetTodoRow] = Sql.first(s.text, s.params) escape {
+      DecodeErrors(errors:) -> panic("GetTodo gave rows that are not GetTodoRow: #{errors}")
+    }
+    resume(found)
+  }
+
+  suspend fn todos_by_owner(owner, done, resume) {
+    s = todos_by_owner_statement(owner, done)
+    found: List[TodosByOwnerRow] = Sql.all(s.text, s.params) escape {
+      DecodeErrors(errors:) -> panic(
+        "TodosByOwner gave rows that are not TodosByOwnerRow: #{errors}",
+      )
+    }
+    resume(found)
+  }
+
+  suspend fn count_todos(owner, resume) {
+    s = count_todos_statement(owner)
+    found: Option[CountTodosRow] = Sql.first(s.text, s.params) escape {
+      DecodeErrors(errors:) -> panic("CountTodos gave rows that are not CountTodosRow: #{errors}")
+    }
+    resume(found)
+  }
+
+  suspend fn create_todo(owner, title, due_at, resume) {
+    s = create_todo_statement(owner, title, due_at)
+    Sql.execute(s.text, s.params)
+    resume(())
+  }
+
+  suspend fn delete_done(owner, resume) {
+    s = delete_done_statement(owner)
+    resume(Sql.execute(s.text, s.params))
+  }
+
+  suspend fn due_of(id, resume) {
+    s = due_of_statement(id)
+    found: Option[DueOfRow] = Sql.first(s.text, s.params) escape {
+      DecodeErrors(errors:) -> panic("DueOf gave rows that are not DueOfRow: #{errors}")
+    }
+    resume(found)
+  }
+
+  suspend fn update_everything(owner, title, done, due_at, attachment, type_, id, resume) {
+    s = update_everything_statement(owner, title, done, due_at, attachment, type_, id)
+    Sql.execute(s.text, s.params)
+    resume(())
+  }
 }

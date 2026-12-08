@@ -5,7 +5,8 @@ import Std.Dynamic.{DecodeErrors}
 import Sql
 import Sql.{Sql, SqlError}
 import Bun.Sqlite.{BunSqlite}
-import Db.Queries
+import Db.Queries.{TodosRead, TodosWrite, SqlTodos}
+import Std.Exit.{Success, Failure}
 
 fn setup() -> () fails SqlError uses { Sql } {
   Sql.execute(
@@ -25,19 +26,27 @@ fn setup() -> () fails SqlError uses { Sql } {
   ()
 }
 
+# Reads only: a call of an operation of TodosWrite here is a compile error.
+fn open_titles(owner: String) -> List[String] fails SqlError uses { TodosRead } {
+  todos <- TodosRead
+  todos.todos_by_owner(owner, 0).map(|t| t.title)
+}
+
 @test
 fn queries_round_trip() {
-  found = with BunSqlite(path: ":memory:") {
+  found = with BunSqlite(path: ":memory:"), SqlTodos {
     setup()
-    Queries.create_todo("a", "write", Some("2026-12-31"))
-    Queries.create_todo("a", "read", None)
-    Queries.create_todo("b", "sleep", None)
-    Queries.update_everything("a", "read", 1, None, Bytes.from_hex("0102"), Some("x"), 2)
-    one = Queries.get_todo(2)
-    due = Queries.due_of(1)
-    open = Queries.todos_by_owner("a", 0).map(|t| t.title)
-    count = Queries.count_todos("a").map(|c| c.total)
-    deleted = Queries.delete_done("a")
+    read <- TodosRead
+    write <- TodosWrite
+    write.create_todo("a", "write", Some("2026-12-31"))
+    write.create_todo("a", "read", None)
+    write.create_todo("b", "sleep", None)
+    write.update_everything("a", "read", 1, None, Bytes.from_hex("0102"), Some("x"), 2)
+    one = read.get_todo(2)
+    due = read.due_of(1)
+    open = open_titles("a")
+    count = read.count_todos("a").map(|c| c.total)
+    deleted = write.delete_done("a")
     (one, due, open, count, deleted)
   }
   (one, due, open, count, deleted) = found
@@ -47,4 +56,36 @@ fn queries_round_trip() {
   assert open == ["write"]
   assert count == Some(2)
   assert deleted == 1
+}
+
+@test
+fn a_row_that_does_not_match_is_a_defect() {
+  # The schema has `owner` as an integer, which the generated code reads as String.
+  attempt = Exit.attempt(|| {
+    with BunSqlite(path: ":memory:"), SqlTodos {
+      Sql.execute(
+        """
+        create table todos (
+          id integer primary key,
+          owner integer not null,
+          title text not null,
+          done boolean not null default 0,
+          dueAt text,
+          attachment blob,
+          type text
+        )
+        """,
+        [],
+      )
+      Sql.execute("insert into todos (owner, title) values (1, 'a')", [])
+      read <- TodosRead
+      read.get_todo(1)
+    }
+  })
+  assert attempt match {
+    Failure(cause) -> cause.to_string().starts_with(
+      "defect: GetTodo gave rows that are not GetTodoRow",
+    )
+    Success(_) -> False
+  }
 }
