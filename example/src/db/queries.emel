@@ -2,7 +2,8 @@
 # sqlc v1.31.1
 
 import Std.Bytes.{Bytes}
-import Std.Dynamic.{Decode, DecodeErrors, Encode}
+import Std.Dynamic.{Dynamic, Decode, DecodeErrors, Fields, Encode}
+import Std.Map
 import Sql
 import Sql.{Sql, SqlError, Statement}
 
@@ -62,7 +63,7 @@ pub fn delete_done_statement(owner: String) -> Statement {
   Statement(text: "delete from todos where owner = ? and done = 1", params: [owner.to_dynamic()])
 }
 
-pub type DueOfRow(@key("dueAt") due_at: Option[String], @key("todoTitle") todo_title: String)
+pub type DueOfRow(@key("dueat") due_at: Option[String], @key("todotitle") todo_title: String)
   derive Decode
 
 ## The statement of DueOf.
@@ -126,16 +127,20 @@ pub effect TodosWrite {
 ## generated.
 pub handler SqlTodos: TodosRead + TodosWrite {
   suspend fn get_todo(id, resume) {
-    s = get_todo_statement(id)
-    found: Option[GetTodoRow] = Sql.first(s.text, s.params) escape {
+    sql <- Sql
+    statement = get_todo_statement(id)
+    rows = sql.query(statement).map(fold_keys)
+    found: Option[GetTodoRow] = rows.head().map(Decode.from_dynamic_all) escape {
       DecodeErrors(errors:) -> panic("GetTodo gave rows that are not GetTodoRow: #{errors}")
     }
     resume(found)
   }
 
   suspend fn todos_by_owner(owner, done, resume) {
-    s = todos_by_owner_statement(owner, done)
-    found: List[TodosByOwnerRow] = Sql.all(s.text, s.params) escape {
+    sql <- Sql
+    statement = todos_by_owner_statement(owner, done)
+    rows = sql.query(statement).map(fold_keys)
+    found: List[TodosByOwnerRow] = rows.map(Decode.from_dynamic_all) escape {
       DecodeErrors(errors:) -> panic(
         "TodosByOwner gave rows that are not TodosByOwnerRow: #{errors}",
       )
@@ -144,35 +149,56 @@ pub handler SqlTodos: TodosRead + TodosWrite {
   }
 
   suspend fn count_todos(owner, resume) {
-    s = count_todos_statement(owner)
-    found: Option[CountTodosRow] = Sql.first(s.text, s.params) escape {
+    sql <- Sql
+    statement = count_todos_statement(owner)
+    rows = sql.query(statement).map(fold_keys)
+    found: Option[CountTodosRow] = rows.head().map(Decode.from_dynamic_all) escape {
       DecodeErrors(errors:) -> panic("CountTodos gave rows that are not CountTodosRow: #{errors}")
     }
     resume(found)
   }
 
   suspend fn create_todo(owner, title, due_at, resume) {
-    s = create_todo_statement(owner, title, due_at)
-    Sql.execute(s.text, s.params)
+    sql <- Sql
+    statement = create_todo_statement(owner, title, due_at)
+    sql.execute(statement)
     resume(())
   }
 
   suspend fn delete_done(owner, resume) {
-    s = delete_done_statement(owner)
-    resume(Sql.execute(s.text, s.params))
+    sql <- Sql
+    statement = delete_done_statement(owner)
+    resume(sql.execute(statement))
   }
 
   suspend fn due_of(id, resume) {
-    s = due_of_statement(id)
-    found: Option[DueOfRow] = Sql.first(s.text, s.params) escape {
+    sql <- Sql
+    statement = due_of_statement(id)
+    rows = sql.query(statement).map(fold_keys)
+    found: Option[DueOfRow] = rows.head().map(Decode.from_dynamic_all) escape {
       DecodeErrors(errors:) -> panic("DueOf gave rows that are not DueOfRow: #{errors}")
     }
     resume(found)
   }
 
   suspend fn update_everything(owner, title, done, due_at, attachment, type_, id, resume) {
-    s = update_everything_statement(owner, title, done, due_at, attachment, type_, id)
-    Sql.execute(s.text, s.params)
+    sql <- Sql
+    statement = update_everything_statement(owner, title, done, due_at, attachment, type_, id)
+    sql.execute(statement)
     resume(())
+  }
+}
+
+## A row with the names of its columns in lowercase, as the row types have them. A column without
+## `as` is named as its table declares it, whatever the statement writes.
+fn fold_keys(row: Dynamic) -> Dynamic {
+  row match {
+    Fields(columns) -> Fields(
+      columns.fold(
+        Map.empty(),
+        |folded, name, value| folded.insert(name.to_ascii_lowercase(), value),
+      ),
+    )
+    _ -> row
   }
 }

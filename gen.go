@@ -83,10 +83,33 @@ func generate(_ context.Context, req *plugin.GenerateRequest) (*plugin.GenerateR
 		}
 		b.WriteString(gr.effects())
 	}
+	if g.usesDecode {
+		b.WriteString(foldKeys)
+	}
 	return &plugin.GenerateResponse{
 		Files: []*plugin.File{{Name: opts.Filename, Contents: []byte(b.String())}},
 	}, nil
 }
+
+// foldKeys is the function that the handlers read rows through. sqlc gives the names of SQLite
+// in lowercase, and SQLite names a column without `as` as its table declares it (`dueAt`), so
+// the generator cannot know the spelling of every column. SQLite does not tell names apart by
+// the case of ASCII letters, so a row is read with its names in lowercase.
+const foldKeys = `
+## A row with the names of its columns in lowercase, as the row types have them. A column without
+## ` + "`as`" + ` is named as its table declares it, whatever the statement writes.
+fn fold_keys(row: Dynamic) -> Dynamic {
+  row match {
+    Fields(columns) -> Fields(
+      columns.fold(
+        Map.empty(),
+        |folded, name, value| folded.insert(name.to_ascii_lowercase(), value),
+      ),
+    )
+    _ -> row
+  }
+}
+`
 
 // A group is the queries of one file. They become two effects, `<Name>Read` for the statements
 // that only read and `<Name>Write` for the others, and a handler `Sql<Name>` of both that runs
@@ -174,14 +197,21 @@ func (q *query) opImpl() string {
 		head = fmt.Sprintf("  suspend fn %s(\n    %s,\n  ) {\n", q.name, strings.Join(append(names, "resume"), ",\n    "))
 	}
 	b.WriteString(head)
-	fmt.Fprintf(&b, "    s = %s_statement(%s)\n", q.name, strings.Join(names, ", "))
+	b.WriteString("    sql <- Sql\n")
+	s := fmt.Sprintf("%s_statement(%s)", q.name, strings.Join(names, ", "))
+	if line := "    statement = " + s; len(line) <= width {
+		b.WriteString(line + "\n")
+	} else {
+		fmt.Fprintf(&b, "    statement = %s_statement(\n      %s,\n    )\n", q.name, strings.Join(names, ",\n      "))
+	}
 	switch q.cmd {
 	case ":one", ":many":
-		fn := "Sql.first"
+		b.WriteString("    rows = sql.query(statement).map(fold_keys)\n")
+		read := "rows.head().map(Decode.from_dynamic_all)"
 		if q.cmd == ":many" {
-			fn = "Sql.all"
+			read = "rows.map(Decode.from_dynamic_all)"
 		}
-		fmt.Fprintf(&b, "    found: %s = %s(s.text, s.params) escape {\n", q.ret, fn)
+		fmt.Fprintf(&b, "    found: %s = %s escape {\n", q.ret, read)
 		msg := fmt.Sprintf("\"%s gave rows that are not %s: #{errors}\"", q.sqlcName, q.row)
 		if line := "      DecodeErrors(errors:) -> panic(" + msg + ")"; len(line) <= width {
 			b.WriteString(line + "\n")
@@ -190,9 +220,9 @@ func (q *query) opImpl() string {
 		}
 		b.WriteString("    }\n    resume(found)\n")
 	case ":exec":
-		b.WriteString("    Sql.execute(s.text, s.params)\n    resume(())\n")
+		b.WriteString("    sql.execute(statement)\n    resume(())\n")
 	case ":execrows":
-		b.WriteString("    resume(Sql.execute(s.text, s.params))\n")
+		b.WriteString("    resume(sql.execute(statement))\n")
 	}
 	b.WriteString("  }\n")
 	return b.String()
@@ -210,14 +240,17 @@ func (g *generator) imports() string {
 		lines = append(lines, "import Std.Bytes.{Bytes}")
 	}
 	var dynamic []string
-	if g.usesDynamic {
+	if g.usesDynamic || g.usesDecode {
 		dynamic = append(dynamic, "Dynamic")
 	}
 	if g.usesDecode {
-		dynamic = append(dynamic, "Decode", "DecodeErrors")
+		dynamic = append(dynamic, "Decode", "DecodeErrors", "Fields")
 	}
 	dynamic = append(dynamic, "Encode")
 	lines = append(lines, "import Std.Dynamic.{"+strings.Join(dynamic, ", ")+"}")
+	if g.usesDecode {
+		lines = append(lines, "import Std.Map")
+	}
 	lines = append(lines, "import Sql", "import Sql.{Sql, SqlError, Statement}")
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -313,8 +346,9 @@ func (g *generator) params(ps []*plugin.Parameter, text string) ([]field, error)
 	return out, nil
 }
 
-// columns names the fields of a row. A row is read by column name, so each column needs a
-// distinct name; a field whose Emela name differs from its column carries @key.
+// columns names the fields of a row. A row is read by column name in lowercase (fold_keys), so
+// each column needs a distinct name in lowercase; a field whose Emela name differs from it
+// carries @key. The Emela name follows the spelling of the statement, `due_at` for `dueAt`.
 func (g *generator) columns(cs []*plugin.Column, text string) ([]field, error) {
 	seen := map[string]bool{}
 	var out []field
@@ -322,15 +356,16 @@ func (g *generator) columns(cs []*plugin.Column, text string) ([]field, error) {
 		if c.EmbedTable != nil {
 			return nil, fmt.Errorf("sqlc.embed is not supported")
 		}
-		key, ok := columnKey(text, c.Name)
+		spelled, ok := columnKey(text, c.Name)
 		if !ok {
 			return nil, fmt.Errorf("column %d (%q) is not a column or an alias written in the statement; name it with `as`", i+1, c.Name)
 		}
-		if seen[strings.ToLower(key)] {
-			return nil, fmt.Errorf("two columns are named %q; the row has only one of them, so name one with `as`", key)
+		key := strings.ToLower(spelled)
+		if seen[key] {
+			return nil, fmt.Errorf("two columns are named %q; the row has only one of them, so name one with `as`", spelled)
 		}
-		seen[strings.ToLower(key)] = true
-		f := field{name: escapeKeyword(snakeCase(key)), typ: g.typeOf(c)}
+		seen[key] = true
+		f := field{name: escapeKeyword(snakeCase(spelled)), typ: g.typeOf(c)}
 		if f.name != key {
 			f.key = key
 		}
@@ -608,11 +643,10 @@ func firstWord(ws []word, name string) (word, bool) {
 	return word{}, false
 }
 
-// columnKey is the name a row has for the column sqlc calls `name`. sqlc lowercases the names
-// of SQLite, while SQLite (and D1) name a column as the statement writes it, so the spelling is
-// taken from the statement: an alias if one is `name`, and otherwise the first word that is
-// `name`, after RETURNING if the statement has it. An expression without an alias is named by
-// its text (`count(*)`), which sqlc does not give, so it has no key.
+// columnKey is the spelling in the statement of the column sqlc calls `name`, for the name of
+// its field: an alias if one is `name`, and otherwise the first word that is `name`, after
+// RETURNING if the statement has it. An expression without an alias is named by its text
+// (`count(*)`), which sqlc does not give, so it has none.
 func columnKey(text, name string) (string, bool) {
 	ws := words(text)
 	for i, w := range ws {
