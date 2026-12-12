@@ -3,7 +3,7 @@ module github.com/Allianaab2m/sqlc-gen-emela
 go 1.26.10
 
 require (
-	github.com/Allianaab2m/emelagen-go v0.0.0-20261212071018-e71344b76186
+	github.com/Allianaab2m/emelagen-go v0.1.0
 	github.com/sqlc-dev/plugin-sdk-go v1.23.0
 )
 

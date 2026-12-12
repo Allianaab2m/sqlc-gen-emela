@@ -1,5 +1,5 @@
-github.com/Allianaab2m/emelagen-go v0.0.0-20261212071018-e71344b76186 h1:N7Uu1KsxIxfhpZdX8m1mvgayD0uPGm3eggIxEOhyNw4=
-github.com/Allianaab2m/emelagen-go v0.0.0-20261212071018-e71344b76186/go.mod h1:TMjxx2+1CW2FeJJTUUrlyS/ZCZncxzWwpMFkNP+QAvo=
+github.com/Allianaab2m/emelagen-go v0.1.0 h1:wyxsxE2Uifok5g9EP9AJ1clEc0PCHwVgOD55JBogivc=
+github.com/Allianaab2m/emelagen-go v0.1.0/go.mod h1:TMjxx2+1CW2FeJJTUUrlyS/ZCZncxzWwpMFkNP+QAvo=
 github.com/golang/protobuf v1.5.0/go.mod h1:FsONVRAS9T7sI+LIUmWTfcYkHO4aIWwzhcaSAoJOfIk=
 github.com/golang/protobuf v1.5.3 h1:KhyjKVUg7Usr/dYsdSqoFveMYd5ko72D+zANwlG1mmg=
 github.com/golang/protobuf v1.5.3/go.mod h1:XVQd3VNwM+JqD3oG2Ue2ip4fOMUkwXdXDdiuN0vRsmY=
