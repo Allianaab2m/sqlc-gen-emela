@@ -2,7 +2,10 @@ module github.com/Allianaab2m/sqlc-gen-emela
 
 go 1.26.10
 
-require github.com/sqlc-dev/plugin-sdk-go v1.23.0
+require (
+	github.com/Allianaab2m/emelagen-go v0.1.0
+	github.com/sqlc-dev/plugin-sdk-go v1.23.0
+)
 
 require (
 	github.com/golang/protobuf v1.5.3 // indirect
