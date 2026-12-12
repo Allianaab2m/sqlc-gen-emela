@@ -43,15 +43,18 @@ fn queries_round_trip() {
     write.create_todo("b", "sleep", None)
     write.update_everything("a", "read", 1, None, Bytes.from_hex("0102"), Some("x"), 2)
     one = read.get_todo(2)
+    # `select *` names dueAt as the table declares it.
+    first_due = read.get_todo(1).map(|t| t.dueat)
     due = read.due_of(1)
     open = open_titles("a")
     count = read.count_todos("a").map(|c| c.total)
     deleted = write.delete_done("a")
-    (one, due, open, count, deleted)
+    (one, first_due, due, open, count, deleted)
   }
-  (one, due, open, count, deleted) = found
-  assert one.map(|t| (t.done, t.attachment, t.type_))
-    == Some((1, Bytes.from_hex("0102"), Some("x")))
+  (one, first_due, due, open, count, deleted) = found
+  assert one.map(|t| (t.done, t.dueat, t.attachment, t.type_))
+    == Some((1, None, Bytes.from_hex("0102"), Some("x")))
+  assert first_due == Some(Some("2026-12-31"))
   assert due.map(|d| (d.due_at, d.todo_title)) == Some((Some("2026-12-31"), "write"))
   assert open == ["write"]
   assert count == Some(2)

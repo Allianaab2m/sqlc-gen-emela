@@ -104,16 +104,18 @@ beyond 2^53 loses digits whichever type it has.
 
 ## Column names
 
-A row is read by column name. sqlc gives SQLite's names in lowercase, while D1 names a column as
-the statement writes it, so the plugin takes each name's spelling from the statement (its alias,
-or the first place it is written, after `RETURNING` if there is one). A field is the name in
-snake_case, with `@key` when that differs from the column: `dueAt` is `@key("dueAt") due_at`.
+A row is read by column name. SQLite (and D1) names a column with `as` by its alias, and a
+column without one as its table declares it, whatever the statement writes: `select dueat` gives
+`dueAt`. sqlc gives every name in lowercase, the table's too, so the handlers read each row with
+its names in lowercase; SQLite does not tell names apart by the case of ASCII letters.
+
+A field is the name as the statement spells it, in snake_case, with `@key` when that differs from
+the name in lowercase: `select dueAt` gives `@key("dueat") due_at`. `select *` is written out by
+sqlc in lowercase, so its fields are the lowercase names (`dueat`). List the columns to have
+fields in snake_case.
 
 An expression without an alias (`count(*)`) is an error: name it with `as`. So is a name that two
 columns share, as in a join; the row has only one of them.
-
-`select *` is written out by sqlc in lowercase, so its fields are the lowercase names (`dueat`).
-List the columns to keep their spelling.
 
 ## Developing
 
