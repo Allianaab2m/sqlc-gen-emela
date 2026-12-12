@@ -9,7 +9,7 @@ version: "2"
 plugins:
   - name: emela
     wasm:
-      url: https://github.com/Allianaab2m/sqlc-gen-emela/releases/download/v0.1.0/sqlc-gen-emela.wasm
+      url: https://github.com/Allianaab2m/sqlc-gen-emela/releases/download/v0.3.0/sqlc-gen-emela.wasm
       sha256: <in the notes of the release>
 sql:
   - engine: sqlite
