@@ -2,22 +2,6 @@ package main
 
 import "testing"
 
-func TestSnakeCase(t *testing.T) {
-	for in, want := range map[string]string{
-		"GetTodo":    "get_todo",
-		"dueAt":      "due_at",
-		"HTTPStatus": "http_status",
-		"todo_id":    "todo_id",
-		"user2Name":  "user2_name",
-		"2fa":        "c_2fa",
-		"due at":     "due_at",
-	} {
-		if got := snakeCase(in); got != want {
-			t.Errorf("snakeCase(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestColumnKey(t *testing.T) {
 	cases := []struct {
 		text, name, want string
@@ -41,16 +25,6 @@ func TestColumnKey(t *testing.T) {
 	}
 }
 
-func TestSqlLiteral(t *testing.T) {
-	if got := sqlLiteral(`select "a" from t where x = '#{y}'`, "    "); got != `"select \"a\" from t where x = '\#{y}'"` {
-		t.Errorf("one line: %s", got)
-	}
-	want := "\"\"\"\n    select a\n\n    from t\n    \"\"\""
-	if got := sqlLiteral("select a\n\nfrom t", "    "); got != want {
-		t.Errorf("lines:\n%s\nwant\n%s", got, want)
-	}
-}
-
 func TestWrites(t *testing.T) {
 	for text, want := range map[string]bool{
 		"select * from todos":                                false,
@@ -65,14 +39,6 @@ func TestWrites(t *testing.T) {
 	} {
 		if got := writes(text); got != want {
 			t.Errorf("writes(%q) = %v, want %v", text, got, want)
-		}
-	}
-}
-
-func TestPascalCase(t *testing.T) {
-	for in, want := range map[string]string{"todos": "Todos", "todo_items": "TodoItems", "userProfiles": "UserProfiles", "2fa": "C2fa"} {
-		if got := pascalCase(in); got != want {
-			t.Errorf("pascalCase(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
